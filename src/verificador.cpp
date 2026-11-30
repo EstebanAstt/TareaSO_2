@@ -1,82 +1,134 @@
 #include "../include/verificador.hpp"
-#include <iostream>
 
+//verifica que la traza cumpla exclusion mutua y la politica elegida
 ResultadoVerificacion verificar_traza(const std::vector<AnotacionTraza>& traza, Politica politica) {
-    ResultadoVerificacion res{true, 0};
+    ResultadoVerificacion res;
+    res.politica_ok = true;
+    res.indicador_evidencia = 0;
 
+    //contadores de estado simulado a partir de la traza
     int lectoras_activas = 0;
-    int escritoras_activas = 0;
-    int lectoras_pendientes = 0;
-    int escritoras_pendientes = 0;
+    int lectoras_esperando = 0;
+    bool escritora_activa = false;
+    int escritoras_esperando = 0;
 
-    int idx = 0;
+    //contadores de turno para validar orden estricto en fifo
+    long turno_esperado_pide = 0;
+    long turno_esperado_entra = 0;
 
-    for (const auto& a : traza) {
-        if (a.accion == Accion::Pide) {
-            if (a.tipo == Tipo::Lectora) {
-                lectoras_pendientes++;
-                //evidencia Escritores: lectoras que pidieron mientras habia escritoras pendientes[cite: 12]
-                if (politica == Politica::Escritores && escritoras_pendientes > 0) {
+    //recorre cada evento registrado en la traza
+    for (const auto& ev : traza) {
+        if (ev.tipo == Tipo::Lectora) {
+            if (ev.accion == Accion::Pide) {
+                //valida orden de llegada en fifo
+                if (politica == Politica::Fifo) {
+                    if (ev.turno != turno_esperado_pide) {
+                        res.politica_ok = false;
+                    }
+                    turno_esperado_pide++;
+                }
+                lectoras_esperando++;
+            } else if (ev.accion == Accion::Entra) {
+                lectoras_esperando--;
+                if (lectoras_esperando < 0) {
+                    res.politica_ok = false;
+                }
+
+                //verifica exclusion mutua para lectora
+                if (escritora_activa) {
+                    res.politica_ok = false;
+                }
+
+                //verifica reglas y evidencia segun la politica
+                if (politica == Politica::Lectores) {
+                    //evidencia: lectora entro habiendo escritoras esperando
+                    if (escritoras_esperando > 0) {
+                        res.indicador_evidencia++;
+                    }
+                } else if (politica == Politica::Escritores) {
+                    //fallo: lectora entro con escritoras esperando
+                    if (escritoras_esperando > 0) {
+                        res.politica_ok = false;
+                    }
+                } else if (politica == Politica::Fifo) {
+                    //valida orden de entrada estricto en fifo
+                    if (ev.turno != turno_esperado_entra) {
+                        res.politica_ok = false;
+                    }
+                    turno_esperado_entra++;
                     res.indicador_evidencia++;
                 }
-            } else {
-                escritoras_pendientes++;
-            }
-        } 
-        else if (a.accion == Accion::Entra) {
-            if (a.tipo == Tipo::Lectora) {
-                lectoras_pendientes--;
+
                 lectoras_activas++;
-
-                //regla TODAS: Una lectora entra sin escritora activa[cite: 11]
-                if (escritoras_activas > 0) {
+            } else if (ev.accion == Accion::Sale) {
+                //verifica que no queden lectoras negativas
+                lectoras_activas--;
+                if (lectoras_activas < 0) {
                     res.politica_ok = false;
-                    std::cerr << "Error [" << idx << "]: Lectora entra con escritora activa.\n";
-                }
-                
-                //regla ESCRITORES: Una lectora entra sin escritoras pendientes[cite: 11]
-                if (politica == Politica::Escritores && escritoras_pendientes > 0) {
-                    res.politica_ok = false;
-                    std::cerr << "Error [" << idx << "]: Lectora entra habiendo escritoras pendientes.\n";
-                }
-                
-                //evidencia LECTORES: lectoras que entraron mientras había escritoras pendientes[cite: 12]
-                if (politica == Politica::Lectores && escritoras_pendientes > 0) {
-                    res.indicador_evidencia++;
-                }
-                
-                //evidencia FIFO: lectoras que entraron mientras otra lectora estaba activa[cite: 12]
-                if (politica == Politica::Fifo && lectoras_activas > 1) {
-                    res.indicador_evidencia++;
-                }
-                
-            } else { //tipo::Escritora
-                escritoras_pendientes--;
-                escritoras_activas++;
-
-                //regla TODAS:una escritora entra sin lectoras ni escritora activas[cite: 11]
-                if (lectoras_activas > 0 || escritoras_activas > 1) {
-                    res.politica_ok = false;
-                    std::cerr << "Error [" << idx << "]: Escritora entra con recurso ocupado (L:" 
-                              << lectoras_activas << ", E:" << escritoras_activas << ").\n";
-                }
-                
-                //regla de los lectores: una escritora entra sin lectoras pendientes[cite: 11]
-                if (politica == Politica::Lectores && lectoras_pendientes > 0) {
-                    res.politica_ok = false;
-                    std::cerr << "Error [" << idx << "]: Escritora entra habiendo lectoras pendientes.\n";
                 }
             }
-        } 
-        else if (a.accion == Accion::Sale) {
-            if (a.tipo == Tipo::Lectora) {
-                lectoras_activas--;
-            } else {
-                escritoras_activas--;
+        } else if (ev.tipo == Tipo::Escritora) {
+            if (ev.accion == Accion::Pide) {
+                //valida orden de llegada en fifo
+                if (politica == Politica::Fifo) {
+                    if (ev.turno != turno_esperado_pide) {
+                        res.politica_ok = false;
+                    }
+                    turno_esperado_pide++;
+                }
+                escritoras_esperando++;
+            } else if (ev.accion == Accion::Entra) {
+                escritoras_esperando--;
+                if (escritoras_esperando < 0) {
+                    res.politica_ok = false;
+                }
+
+                //verifica exclusion mutua para escritora
+                if (escritora_activa || lectoras_activas > 0) {
+                    res.politica_ok = false;
+                }
+
+                //verifica reglas y evidencia segun la politica
+                if (politica == Politica::Lectores) {
+                    //fallo: escritora entro con lectoras esperando
+                    if (lectoras_esperando > 0) {
+                        res.politica_ok = false;
+                    }
+                } else if (politica == Politica::Escritores) {
+                    //evidencia: escritora entro habiendo lectoras esperando
+                    if (lectoras_esperando > 0) {
+                        res.indicador_evidencia++;
+                    }
+                } else if (politica == Politica::Fifo) {
+                    //valida orden de entrada estricto en fifo
+                    if (ev.turno != turno_esperado_entra) {
+                        res.politica_ok = false;
+                    }
+                    turno_esperado_entra++;
+                    res.indicador_evidencia++;
+                }
+
+                escritora_activa = true;
+            } else if (ev.accion == Accion::Sale) {
+                //verifica que la escritora estuviera activa al salir
+                if (!escritora_activa) {
+                    res.politica_ok = false;
+                }
+                escritora_activa = false;
             }
         }
-        idx++;
     }
-    
+
+    //chequeo final: no deben quedar hebras activas ni esperando al terminar
+    if (lectoras_activas != 0 || escritora_activa ||
+        lectoras_esperando != 0 || escritoras_esperando != 0) {
+        res.politica_ok = false;
+    }
+
+    //chequeo final en fifo: todos los turnos pedidos deben haber entrado
+    if (politica == Politica::Fifo && turno_esperado_pide != turno_esperado_entra) {
+        res.politica_ok = false;
+    }
+
     return res;
 }

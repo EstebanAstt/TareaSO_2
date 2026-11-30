@@ -1,9 +1,15 @@
 #!/bin/bash
 
-EXEC="./build/TareaSO_2" #ajusta la ruta a tu ejecutable generado por CMake
+#ruta al ejecutable compilado sin tsan
+EXEC="./build/TareaSO_2"
+
+if [ ! -x "$EXEC" ]; then
+    echo "Error: no se encontro el ejecutable en $EXEC. Compila primero en build/."
+    exit 1
+fi
 
 echo "======================================================"
-echo " EXPERIMENTOS E1: Corrección y prioridades"
+echo " EXPERIMENTOS E1: Correccion y prioridades"
 echo "======================================================"
 #configuraciones: L E K dur_lec dur_esc
 configs=(
@@ -16,23 +22,36 @@ configs=(
 
 for config in "${configs[@]}"; do
     echo "------------------------------------------------------"
-    echo ">>> Probando configuración: $config"
-    
-    echo "[Monitor - Política Lectores]"
+    echo ">>> Probando configuracion: $config"
+
+    echo "[Monitor - Politica Lectores]"
     $EXEC cond lectores $config
-    
-    echo "[Monitor - Política Escritores]"
+
+    echo "[Monitor - Politica Escritores]"
     $EXEC cond escritores $config
-    
+
+    echo "[Monitor - Politica FIFO]"
+    $EXEC cond fifo $config
 done
 
 echo ""
 echo "======================================================"
-echo " EXPERIMENTOS E2: Costo de sincronización y análisis"
+echo " EXPERIMENTOS E2: Costo de sincronizacion (cond vs atomic)"
 echo "======================================================"
-#configuracin E2: L=8, E=8, K=10000, dur_lec=0, dur_esc=0, notraza
-config_e2="8 8 10000 0 0 notraza"
+#cargas sin traza: corta (estres), media y larga para comparar cpu y fallos
+configs_e2=(
+    "8 8 10000 0 0 notraza"
+    "4 4 100 50 50 notraza"
+    "4 4 50 200 200 notraza"
+)
 
-echo ">>> Ejecutando estrés (K=10000) sin traza:"
-echo "[Monitor - Política Escritores]"
-$EXEC cond escritores $config_e2
+for config in "${configs_e2[@]}"; do
+    echo "------------------------------------------------------"
+    echo ">>> Probando carga E2: $config"
+
+    echo "[Monitor (cond) - Politica Escritores]"
+    $EXEC cond escritores $config
+
+    echo "[Atomico (atomic) - Politica Escritores]"
+    $EXEC atomic escritores $config
+done

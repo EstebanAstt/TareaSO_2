@@ -1,57 +1,68 @@
 #!/bin/bash
 
-#ruta al ejecutable compilado sin tsan
-EXEC="./build/TareaSO_2"
-
-if [ ! -x "$EXEC" ]; then
-    echo "Error: no se encontro el ejecutable en $EXEC. Compila primero en build/."
+# busca ./rw (generado por make) o ./build/TareaSO_2 como respaldo
+if [ -x "./rw" ]; then
+    EXEC="./rw"
+elif [ -x "./build/TareaSO_2" ]; then
+    EXEC="./build/TareaSO_2"
+else
+    echo "Error: no se encontro ./rw ni ./build/TareaSO_2. Compila primero con make."
     exit 1
 fi
 
+REPS=5
+
+echo "Usando ejecutable: $EXEC (repeticiones por caso: $REPS)"
+echo ""
 echo "======================================================"
 echo " EXPERIMENTOS E1: Correccion y prioridades"
 echo "======================================================"
-#configuraciones: L E K dur_lec dur_esc
-configs=(
+# configuraciones exactas de la pauta: L E K dur_lec_us dur_esc_us
+configs_e1=(
     "1 1 20 500 500"
-    "2 6 100 200 500"
-    "6 2 100 500 200"
+    "6 2 100 200 500"
+    "2 6 100 500 200"
     "8 8 100 0 0"
-    "1 8 200 1000 100"
+    "8 1 200 1000 100"
 )
 
-for config in "${configs[@]}"; do
+for config in "${configs_e1[@]}"; do
     echo "------------------------------------------------------"
-    echo ">>> Probando configuracion: $config"
+    echo ">>> E1 Configuracion: $config"
 
-    echo "[Monitor - Politica Lectores]"
-    $EXEC cond lectores $config
-
-    echo "[Monitor - Politica Escritores]"
-    $EXEC cond escritores $config
-
-    echo "[Monitor - Politica FIFO]"
-    $EXEC cond fifo $config
+    for modo_pol in "cond lectores" "cond escritores" "cond fifo" "atomic escritores"; do
+        echo ""
+        echo "[$modo_pol]"
+        for ((r=1; r<=REPS; r++)); do
+            echo "--- Ejecucion $r/$REPS ---"
+            $EXEC $modo_pol $config
+        done
+    done
 done
 
 echo ""
 echo "======================================================"
 echo " EXPERIMENTOS E2: Costo de sincronizacion (cond vs atomic)"
 echo "======================================================"
-#cargas sin traza: corta (estres), media y larga para comparar cpu y fallos
+# mismas configuraciones de E1 con notraza y K=10000 en (8, 8, 0, 0)
 configs_e2=(
+    "1 1 20 500 500 notraza"
+    "6 2 100 200 500 notraza"
+    "2 6 100 500 200 notraza"
     "8 8 10000 0 0 notraza"
-    "4 4 100 50 50 notraza"
-    "4 4 50 200 200 notraza"
+    "8 1 200 1000 100 notraza"
 )
 
 for config in "${configs_e2[@]}"; do
     echo "------------------------------------------------------"
-    echo ">>> Probando carga E2: $config"
+    echo ">>> E2 Carga: $config"
 
-    echo "[Monitor (cond) - Politica Escritores]"
-    $EXEC cond escritores $config
-
-    echo "[Atomico (atomic) - Politica Escritores]"
-    $EXEC atomic escritores $config
+    for modo in cond atomic; do
+        echo ""
+        echo "[$modo escritores]"
+        for ((r=1; r<=REPS; r++)); do
+            echo "--- Ejecucion $r/$REPS ---"
+            $EXEC $modo escritores $config
+        done
+    done
 done
